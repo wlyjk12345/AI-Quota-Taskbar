@@ -104,8 +104,9 @@ namespace AIQuotaTaskbar
             using (var process = Process.Start(psi))
             {
                 var output = process.StandardOutput.ReadToEndAsync();
+                var error = process.StandardError.ReadToEndAsync();
                 if (!process.WaitForExit(timeoutMs)) { try { process.Kill(); } catch { } throw new Exception("读取超时"); }
-                if (!output.Wait(1000)) throw new Exception("读取超时");
+                if (!output.Wait(1000) || !error.Wait(1000)) throw new Exception("读取超时");
                 if (process.ExitCode != 0) throw new Exception("命令返回错误 " + process.ExitCode);
                 return output.Result;
             }
@@ -179,6 +180,7 @@ namespace AIQuotaTaskbar
         internal static QuotaSnapshot Antigravity(string preferredGroup)
         {
             var snapshot = new QuotaSnapshot { Provider = "Antigravity", Updated = DateTime.Now };
+            string cliError = null;
             string agy = ProcessUtil.OnPath("agy.exe");
             if (agy == null)
             {
@@ -189,7 +191,7 @@ namespace AIQuotaTaskbar
             {
                 try
                 {
-                    object root = Json.Parse(ProcessUtil.Run(agy, "usage --json", 15000));
+                    object root = Json.Parse(ProcessUtil.Run(agy, "usage --json", 30000));
                     object groups = Json.Get(root, "command", "data", "groups");
                     var group = Json.Items(groups).FirstOrDefault(x => (Json.Str(Json.Get(x, "name")) ?? "").IndexOf(preferredGroup, StringComparison.OrdinalIgnoreCase) >= 0);
                     if (group == null) group = Json.Items(groups).FirstOrDefault();
@@ -206,7 +208,7 @@ namespace AIQuotaTaskbar
                         if (snapshot.Windows.Count > 0) return snapshot;
                     }
                 }
-                catch { }
+                catch (Exception ex) { cliError = ex.Message; }
             }
             try
             {
@@ -220,7 +222,7 @@ namespace AIQuotaTaskbar
                 snapshot.Detail = Json.Str(Json.Get(selected, "label")) ?? label;
                 snapshot.Windows.Add(new QuotaWindow { Name = "模型", Remaining = fraction * 100, Reset = Json.Time(Json.Get(selected, "quotaInfo", "resetTime")) });
             }
-            catch (Exception ex) { snapshot.Error = "读取失败：" + ex.Message + (agy == null ? "；可安装并登录 agy CLI" : ""); }
+            catch (Exception ex) { snapshot.Error = "读取失败：" + (cliError == null ? "" : "CLI " + cliError + "；") + ex.Message + (agy == null ? "；可安装并登录 agy CLI" : ""); }
             return snapshot;
         }
 
