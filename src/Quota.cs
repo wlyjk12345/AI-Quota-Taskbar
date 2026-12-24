@@ -106,7 +106,7 @@ namespace AIQuotaTaskbar
                 var output = process.StandardOutput.ReadToEndAsync();
                 var error = process.StandardError.ReadToEndAsync();
                 if (!process.WaitForExit(timeoutMs)) { try { process.Kill(); } catch { } throw new Exception("读取超时"); }
-                if (!output.Wait(1000) || !error.Wait(1000)) throw new Exception("读取超时");
+                if (!output.Wait(5000) || !error.Wait(5000)) throw new Exception("读取超时");
                 if (process.ExitCode != 0) throw new Exception("命令返回错误 " + process.ExitCode);
                 return output.Result;
             }
@@ -191,7 +191,7 @@ namespace AIQuotaTaskbar
             {
                 try
                 {
-                    object root = Json.Parse(ProcessUtil.Run(agy, "usage --json", 30000));
+                    object root = Json.Parse(ProcessUtil.Run(agy, "usage --json", 60000));
                     object groups = Json.Get(root, "command", "data", "groups");
                     var group = Json.Items(groups).FirstOrDefault(x => (Json.Str(Json.Get(x, "name")) ?? "").IndexOf(preferredGroup, StringComparison.OrdinalIgnoreCase) >= 0);
                     if (group == null) group = Json.Items(groups).FirstOrDefault();
