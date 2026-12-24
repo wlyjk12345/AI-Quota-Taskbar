@@ -229,7 +229,10 @@ namespace AIQuotaTaskbar
             if (barWidth < 400 || barHeight < 36) { if (Visible) Hide(); return; }
             int alignment = 1;
             try { using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced")) { if (key != null && key.GetValue("TaskbarAl") != null) alignment = Convert.ToInt32(key.GetValue("TaskbarAl")); } } catch { }
-            aboveTaskbar = alignment == 0 && barWidth > barHeight;
+            // The left side has no reserved widget slot. Leave a conservative gap
+            // before centered app buttons, and avoid the Start button when left-aligned.
+            aboveTaskbar = barWidth > barHeight &&
+                (alignment == 0 || settings.Offset + Width + 12 > barWidth / 2 - 300);
             int x = rect.Left + (aboveTaskbar ? 8 : settings.Offset);
             x = Math.Max(rect.Left + 4, Math.Min(x, rect.Right - Width - 4));
             int y = aboveTaskbar ? rect.Top - Height - 4 : rect.Top + Math.Max(0, (barHeight - Height) / 2);
