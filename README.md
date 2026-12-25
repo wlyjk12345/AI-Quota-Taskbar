@@ -16,7 +16,7 @@ Windows 任务栏左侧的 Codex + Antigravity 剩余额度显示器。默认每
 ### 数据来源
 
 - Codex：调用本机已安装的 `codex app-server` 的 `account/rateLimits/read`，不读取或保存登录令牌，也不发送模型请求。
-- Antigravity：优先调用已安装并登录的 `agy usage --json`。若没有 CLI，尝试正在运行的 Antigravity IDE 本地额度服务。桌面 App 的某些版本不提供这个本地服务，因此推荐安装 [官方 Antigravity CLI](https://antigravity.google/docs/getting-started/?tab=cli) 并登录同一个 Google 账号。
+- Antigravity：优先调用已安装并登录的 `agy usage --json`。仅在本程序启动的查询进程中关闭 CLI 后台自动更新，避免定时查询触发更新器的文件操作；手动运行 CLI 不受影响。若没有 CLI，尝试正在运行的 Antigravity IDE 本地额度服务。桌面 App 的某些版本不提供这个本地服务，因此推荐安装 [官方 Antigravity CLI](https://antigravity.google/docs/getting-started/?tab=cli) 并登录同一个 Google 账号。
 - 除供应商 CLI 自身的额度查询外，本程序不向第三方服务器发送数据，不包含遥测或自动更新。
 
 ## 从源码构建

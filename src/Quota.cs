@@ -94,13 +94,14 @@ namespace AIQuotaTaskbar
             try { return Directory.GetFiles(root, "codex.exe", SearchOption.AllDirectories).FirstOrDefault(); } catch { return null; }
         }
 
-        internal static string Run(string file, string arguments, int timeoutMs)
+        internal static string Run(string file, string arguments, int timeoutMs, bool disableAutoUpdate)
         {
             var psi = new ProcessStartInfo(file, arguments);
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.RedirectStandardOutput = true;
             psi.RedirectStandardError = true;
+            if (disableAutoUpdate) psi.EnvironmentVariables["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true";
             using (var process = Process.Start(psi))
             {
                 var output = process.StandardOutput.ReadToEndAsync();
@@ -191,7 +192,7 @@ namespace AIQuotaTaskbar
             {
                 try
                 {
-                    object root = Json.Parse(ProcessUtil.Run(agy, "usage --json", 60000));
+                    object root = Json.Parse(ProcessUtil.Run(agy, "usage --json", 60000, true));
                     object groups = Json.Get(root, "command", "data", "groups");
                     var group = Json.Items(groups).FirstOrDefault(x => (Json.Str(Json.Get(x, "name")) ?? "").IndexOf(preferredGroup, StringComparison.OrdinalIgnoreCase) >= 0);
                     if (group == null) group = Json.Items(groups).FirstOrDefault();
