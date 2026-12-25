@@ -178,23 +178,9 @@ namespace AIQuotaTaskbar
             group.DropDownItems.Add("Claude / GPT models", null, (sender, e) => { settings.Group = "Claude"; settings.Save(); RefreshNow(); });
             menu.Items.Add(group);
             menu.Items.Add("移回左侧默认位置", null, (sender, e) => { settings.Offset = 57; settings.Save(); PositionWidget(); });
-            menu.Items.Add("开机启动", null, (sender, e) => ToggleStartup());
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("退出", null, (sender, e) => Close());
             return menu;
-        }
-
-        private void ToggleStartup()
-        {
-            try
-            {
-                using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
-                {
-                    if (key.GetValue("AIQuotaTaskbar") != null) key.DeleteValue("AIQuotaTaskbar", false);
-                    else key.SetValue("AIQuotaTaskbar", "\"" + Application.ExecutablePath + "\"");
-                }
-            }
-            catch { }
         }
 
         private void ToggleVisible()
