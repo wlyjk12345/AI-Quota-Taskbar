@@ -74,8 +74,26 @@ namespace AIQuotaTaskbar
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern IntPtr FindWindow(string className, string windowName);
         [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool GetWindowRect(IntPtr window, out RECT rect);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern uint RegisterWindowMessage(string name);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+        [DllImport("user32.dll")] internal static extern IntPtr GetWindow(IntPtr window, uint command);
         internal const int WS_EX_TOOLWINDOW = 0x80;
         internal const int WS_EX_NOACTIVATE = 0x08000000;
+        internal static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        internal const uint SWP_NOSIZE = 0x0001;
+        internal const uint SWP_NOMOVE = 0x0002;
+        internal const uint SWP_NOACTIVATE = 0x0010;
+        internal const uint GW_HWNDPREV = 3;
+
+        internal static bool IsAbove(IntPtr candidate, IntPtr window)
+        {
+            IntPtr current = GetWindow(window, GW_HWNDPREV);
+            for (int i = 0; current != IntPtr.Zero && i < 512; i++)
+            {
+                if (current == candidate) return true;
+                current = GetWindow(current, GW_HWNDPREV);
+            }
+            return false;
+        }
     }
 
     internal sealed class QuotaForm : Form
@@ -94,6 +112,7 @@ namespace AIQuotaTaskbar
         private int dragStartX;
         private int formStartX;
         private bool aboveTaskbar;
+        private bool taskbarLayerFallback;
 
         internal QuotaForm(bool demoMode)
         {
@@ -229,16 +248,22 @@ namespace AIQuotaTaskbar
             if (barWidth < 400 || barHeight < 36) { if (Visible) Hide(); return; }
             int alignment = 1;
             try { using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced")) { if (key != null && key.GetValue("TaskbarAl") != null) alignment = Convert.ToInt32(key.GetValue("TaskbarAl")); } } catch { }
+            if (!taskbarLayerFallback && Visible && Native.IsAbove(taskbar, Handle)) taskbarLayerFallback = true;
             // The left side has no reserved widget slot. Leave a conservative gap
             // before centered app buttons, and avoid the Start button when left-aligned.
             aboveTaskbar = barWidth > barHeight &&
-                (alignment == 0 || settings.Offset + Width + 12 > barWidth / 2 - 300);
+                (taskbarLayerFallback || alignment == 0 || settings.Offset + Width + 12 > barWidth / 2 - 300);
             int x = rect.Left + (aboveTaskbar ? 8 : settings.Offset);
             x = Math.Max(rect.Left + 4, Math.Min(x, rect.Right - Width - 4));
             int y = aboveTaskbar ? rect.Top - Height - 4 : rect.Top + Math.Max(0, (barHeight - Height) / 2);
             if (Location.X != x || Location.Y != y) Location = new Point(x, y);
             if (settings.Visible && !Visible) Show();
             if (!settings.Visible && Visible) Hide();
+            // Explorer can put its taskbar above other topmost windows when focus changes.
+            // Restore this widget's place without moving it or taking keyboard focus.
+            if (settings.Visible && Visible)
+                Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0,
+                    Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
             if (detail.Visible) detail.Location = new Point(Left, Top - detail.Height - 7);
         }
 
