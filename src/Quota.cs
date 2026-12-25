@@ -101,7 +101,15 @@ namespace AIQuotaTaskbar
             psi.CreateNoWindow = true;
             psi.RedirectStandardOutput = true;
             psi.RedirectStandardError = true;
-            if (disableAutoUpdate) psi.EnvironmentVariables["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true";
+            if (disableAutoUpdate)
+            {
+                psi.EnvironmentVariables["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true";
+                // The CLI only needs account state for `usage`. Keep its workspace
+                // separate from this unsigned executable and the user's projects.
+                string workDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AIQuotaTaskbar", "cli-query");
+                Directory.CreateDirectory(workDir);
+                psi.WorkingDirectory = workDir;
+            }
             using (var process = Process.Start(psi))
             {
                 var output = process.StandardOutput.ReadToEndAsync();
