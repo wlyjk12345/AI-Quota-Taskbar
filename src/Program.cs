@@ -35,7 +35,7 @@ namespace AIQuotaTaskbar
 
     internal sealed class AppSettings
     {
-        internal int Offset = 205;
+        internal int Offset = 57;
         internal bool Visible = true;
         internal string Group = "Gemini";
         internal static string FilePath { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AIQuotaTaskbar", "settings.txt"); } }
@@ -75,9 +75,13 @@ namespace AIQuotaTaskbar
         [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool GetWindowRect(IntPtr window, out RECT rect);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern uint RegisterWindowMessage(string name);
         [DllImport("user32.dll")] internal static extern IntPtr GetWindow(IntPtr window, uint command);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
         internal const int WS_EX_TOOLWINDOW = 0x80;
         internal const int WS_EX_NOACTIVATE = 0x08000000;
         internal const uint GW_HWNDPREV = 3;
+        internal const uint SWP_NOSIZE = 0x0001;
+        internal const uint SWP_NOMOVE = 0x0002;
+        internal const uint SWP_NOACTIVATE = 0x0010;
 
         internal static bool IsAbove(IntPtr candidate, IntPtr window)
         {
@@ -107,13 +111,12 @@ namespace AIQuotaTaskbar
         private int dragStartX;
         private int formStartX;
         private bool aboveTaskbar;
-        private bool taskbarLayerFallback;
 
         internal QuotaForm(bool demoMode)
         {
             demo = demoMode;
             Text = "AI Quota Taskbar";
-            Width = 326; Height = 50;
+            Width = 326; Height = 48;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = demo;
             TopMost = true;
@@ -174,7 +177,7 @@ namespace AIQuotaTaskbar
             group.DropDownItems.Add("Gemini Models", null, (sender, e) => { settings.Group = "Gemini"; settings.Save(); RefreshNow(); });
             group.DropDownItems.Add("Claude / GPT models", null, (sender, e) => { settings.Group = "Claude"; settings.Save(); RefreshNow(); });
             menu.Items.Add(group);
-            menu.Items.Add("移回左侧默认位置", null, (sender, e) => { settings.Offset = 205; settings.Save(); PositionWidget(); });
+            menu.Items.Add("移回左侧默认位置", null, (sender, e) => { settings.Offset = 57; settings.Save(); PositionWidget(); });
             menu.Items.Add("开机启动", null, (sender, e) => ToggleStartup());
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("退出", null, (sender, e) => Close());
@@ -243,11 +246,14 @@ namespace AIQuotaTaskbar
             if (barWidth < 400 || barHeight < 36) { if (Visible) Hide(); return; }
             int alignment = 1;
             try { using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced")) { if (key != null && key.GetValue("TaskbarAl") != null) alignment = Convert.ToInt32(key.GetValue("TaskbarAl")); } } catch { }
-            if (!taskbarLayerFallback && Visible && Native.IsAbove(taskbar, Handle)) taskbarLayerFallback = true;
             // The left side has no reserved widget slot. Leave a conservative gap
             // before centered app buttons, and avoid the Start button when left-aligned.
+            bool roomOnTaskbar = alignment != 0 && settings.Offset + Width + 12 <= barWidth / 2 - 300;
+            if (roomOnTaskbar && Visible && Native.IsAbove(taskbar, Handle))
+                Native.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0,
+                    Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
             aboveTaskbar = barWidth > barHeight &&
-                (taskbarLayerFallback || alignment == 0 || settings.Offset + Width + 12 > barWidth / 2 - 300);
+                (!roomOnTaskbar || (Visible && Native.IsAbove(taskbar, Handle)));
             int x = rect.Left + (aboveTaskbar ? 8 : settings.Offset);
             x = Math.Max(rect.Left + 4, Math.Min(x, rect.Right - Width - 4));
             int y = aboveTaskbar ? rect.Top - Height - 4 : rect.Top + Math.Max(0, (barHeight - Height) / 2);
@@ -271,6 +277,7 @@ namespace AIQuotaTaskbar
         {
             if (!dragging) return;
             dragging = false;
+            if (aboveTaskbar) return;
             Native.RECT rect;
             if (Native.GetWindowRect(Native.FindWindow("Shell_TrayWnd", null), out rect)) settings.Offset = Math.Max(0, Left - rect.Left);
             settings.Save();
