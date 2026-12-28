@@ -503,11 +503,23 @@ namespace AIQuotaTaskbar
             if (head != null)
             {
                 string pct = Math.Round(head.Remaining).ToString("0") + "%";
-                string reset = head.Reset.HasValue
-                    ? " (重置 " + head.Reset.Value.ToLocalTime().ToString("HH:mm") + ")"
-                    : "";
-                string stale = data.Error != null ? " *" : "";
-                text = name + " · " + head.Name + " " + pct + stale + reset;
+                string stale = data.Error != null ? "*" : "";
+                QuotaWindow second = data.Windows.FirstOrDefault(w => w != head);
+                if (second != null)
+                {
+                    string secPct = Math.Round(second.Remaining).ToString("0") + "%";
+                    string secReset = second.Reset.HasValue
+                        ? " (" + DetailFlyoutForm.FormatCountdown(second.Reset.Value) + ")"
+                        : "";
+                    text = name + " · " + head.Name + " " + pct + stale + " | " + second.Name + " " + secPct + secReset;
+                }
+                else
+                {
+                    string reset = head.Reset.HasValue
+                        ? " (重置 " + head.Reset.Value.ToLocalTime().ToString("HH:mm") + ")"
+                        : "";
+                    text = name + " · " + head.Name + " " + pct + stale + reset;
+                }
             }
             else if (loading)
             {
@@ -706,7 +718,7 @@ namespace AIQuotaTaskbar
             Screen screen = Screen.FromPoint(new Point(anchorX, anchorY));
             Rectangle work = screen.WorkingArea;
             float scale = GetDpiScale();
-            int width = (int)Math.Round(348 * scale);
+            int width = (int)Math.Round(372 * scale);
             int height = (int)Math.Round(186 * scale);
             Size = new Size(width, height);
 
@@ -796,6 +808,23 @@ namespace AIQuotaTaskbar
             }
         }
 
+        internal static string FormatCountdown(DateTimeOffset reset)
+        {
+            TimeSpan delta = reset - DateTimeOffset.Now;
+            if (delta.TotalMinutes < 1) return "即将重置";
+            if (delta.TotalDays >= 1) return ((int)delta.TotalDays) + "天" + delta.Hours + "时";
+            if (delta.TotalHours >= 1) return delta.Hours + "时" + delta.Minutes + "分";
+            return Math.Max(1, (int)Math.Ceiling(delta.TotalMinutes)) + "分";
+        }
+
+        private static string ShortGroupLabel(string detail)
+        {
+            if (string.IsNullOrEmpty(detail)) return null;
+            if (detail.IndexOf("Gemini", StringComparison.OrdinalIgnoreCase) >= 0) return "Gemini";
+            if (detail.IndexOf("Claude", StringComparison.OrdinalIgnoreCase) >= 0) return "Claude/GPT";
+            return detail;
+        }
+
         private void DrawProviderSection(
             Graphics g, float s, float x, float y, float width,
             string name, QuotaSnapshot data, bool loading, bool isCodex,
@@ -812,7 +841,9 @@ namespace AIQuotaTaskbar
             using (var rightAlign = new StringFormat { Alignment = StringAlignment.Far, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
             using (var leftClip = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
             {
-                g.DrawString(name, titleFont, titleBrush, x, y);
+                string groupTag = data == null ? null : ShortGroupLabel(data.Detail);
+                string heading = string.IsNullOrEmpty(groupTag) ? name : (name + " · " + groupTag);
+                g.DrawString(heading, titleFont, titleBrush, new RectangleF(x, y, 162f * s, 20f * s), leftClip);
 
                 string rightText;
                 if (head != null)
@@ -826,7 +857,7 @@ namespace AIQuotaTaskbar
                 {
                     rightText = loading ? "读取中…" : "不可用";
                 }
-                g.DrawString(rightText, bodyFont, mutedBrush, new RectangleF(x + 88f * s, y + 1f * s, width - 88f * s, 18f * s), rightAlign);
+                g.DrawString(rightText, bodyFont, mutedBrush, new RectangleF(x + 164f * s, y + 1f * s, width - 164f * s, 18f * s), rightAlign);
 
                 // Progress bar
                 float barY = y + 24f * s;
@@ -851,30 +882,45 @@ namespace AIQuotaTaskbar
                     }
                 }
 
-                // Secondary line (7d quota, group name, or error description)
-                string sub;
+                // Secondary line (7d quota + exact reset date/time & countdown, or error description)
                 if (head == null)
                 {
-                    sub = loading ? "正在查询官方 CLI…" : (data != null && !string.IsNullOrEmpty(data.Error) ? data.Error : "未返回额度数据");
+                    string errText = loading ? "正在查询官方 CLI…" : (data != null && !string.IsNullOrEmpty(data.Error) ? data.Error : "未返回额度数据");
+                    g.DrawString(errText, subFont, mutedBrush, new RectangleF(x, y + 36f * s, width, 18f * s), leftClip);
                 }
                 else
                 {
                     QuotaWindow second = data.Windows.FirstOrDefault(w => w != head);
-                    string parts = "";
-                    if (!string.IsNullOrEmpty(data.Detail)) parts = data.Detail;
                     if (second != null)
                     {
-                        string secText = second.Name + " " + Math.Round(second.Remaining).ToString("0") + "% 剩余";
-                        parts = string.IsNullOrEmpty(parts) ? secText : (parts + " · " + secText);
-                    }
-                    if (data.Error != null)
-                    {
-                        parts = string.IsNullOrEmpty(parts) ? data.Error : (parts + " · " + data.Error);
-                    }
-                    sub = parts;
-                }
+                        string leftSub = second.Name + " " + Math.Round(second.Remaining).ToString("0") + "% 剩余";
+                        string rightSub = "";
+                        if (second.Reset.HasValue)
+                        {
+                            string prefix = data.Error != null ? "缓存 · 重置 " : "重置 ";
+                            rightSub = prefix + second.Reset.Value.ToLocalTime().ToString("MM-dd HH:mm")
+                                + " (" + FormatCountdown(second.Reset.Value) + ")";
+                        }
+                        else if (data.Error != null)
+                        {
+                            rightSub = data.Error;
+                        }
+                        else if (second.Remaining >= 100)
+                        {
+                            rightSub = "满额";
+                        }
 
-                g.DrawString(sub, subFont, mutedBrush, new RectangleF(x, y + 36f * s, width, 18f * s), leftClip);
+                        g.DrawString(leftSub, subFont, mutedBrush, new RectangleF(x, y + 36f * s, 118f * s, 18f * s), leftClip);
+                        if (!string.IsNullOrEmpty(rightSub))
+                        {
+                            g.DrawString(rightSub, subFont, mutedBrush, new RectangleF(x + 114f * s, y + 36f * s, width - 114f * s, 18f * s), rightAlign);
+                        }
+                    }
+                    else if (data.Error != null)
+                    {
+                        g.DrawString(data.Error, subFont, mutedBrush, new RectangleF(x, y + 36f * s, width, 18f * s), leftClip);
+                    }
+                }
             }
         }
 
