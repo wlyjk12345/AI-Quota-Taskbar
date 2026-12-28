@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -305,11 +306,14 @@ namespace AIQuotaTaskbar
         private readonly DetailFlyoutForm flyout;
         private readonly System.Windows.Forms.Timer refreshTimer;
         private readonly System.Windows.Forms.Timer resumeTimer;
+        private readonly System.Windows.Forms.Timer startupRetryTimer;
 
         private QuotaSnapshot codex;
         private QuotaSnapshot antigravity;
         private bool pollingCodex;
         private bool pollingAntigravity;
+        private bool codexRetryUsed;
+        private bool antigravityRetryUsed;
         private bool lightTaskbar;
         private bool lightApp;
         private bool disposed;
@@ -334,6 +338,7 @@ namespace AIQuotaTaskbar
             groupMenu.DropDownItems.Add(geminiMenuItem);
             groupMenu.DropDownItems.Add(claudeMenuItem);
             menu.Items.Add(groupMenu);
+            menu.Items.Add("打开启动文件夹", null, (s, e) => OpenStartupFolder());
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("退出", null, (s, e) => ExitThread());
             UpdateGroupMenuChecks();
@@ -350,6 +355,9 @@ namespace AIQuotaTaskbar
 
             resumeTimer = new System.Windows.Forms.Timer { Interval = 8000 };
             resumeTimer.Tick += (s, e) => { resumeTimer.Stop(); RefreshAll(); };
+
+            startupRetryTimer = new System.Windows.Forms.Timer { Interval = 20000 };
+            startupRetryTimer.Tick += OnStartupRetryTick;
 
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
             SystemEvents.PowerModeChanged += OnPowerModeChanged;
@@ -428,6 +436,38 @@ namespace AIQuotaTaskbar
             RefreshAntigravity();
         }
 
+        private static void OpenStartupFolder()
+        {
+            try
+            {
+                string startupDir = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+                if (!Directory.Exists(startupDir)) return;
+                Process.Start(new ProcessStartInfo("explorer.exe", "\"" + startupDir + "\"") { UseShellExecute = true });
+            }
+            catch { }
+        }
+
+        private void ScheduleStartupRetry()
+        {
+            if (demo || disposed) return;
+            if (!startupRetryTimer.Enabled) startupRetryTimer.Start();
+        }
+
+        private void OnStartupRetryTick(object sender, EventArgs e)
+        {
+            startupRetryTimer.Stop();
+            if (demo || disposed) return;
+            if (codex == null || codex.Windows.Count == 0) RefreshCodex();
+            if (antigravity == null || antigravity.Windows.Count == 0) RefreshAntigravity();
+        }
+
+        private static bool ShouldRetryAtStartup(QuotaSnapshot fresh)
+        {
+            if (fresh == null || fresh.Windows.Count > 0) return false;
+            if (!string.IsNullOrEmpty(fresh.Error) && fresh.Error.StartsWith("找不到", StringComparison.Ordinal)) return false;
+            return true;
+        }
+
         private void RefreshCodex()
         {
             if (pollingCodex || disposed) return;
@@ -442,6 +482,11 @@ namespace AIQuotaTaskbar
                 {
                     codex = KeepOrReplace(codex, fresh);
                     pollingCodex = false;
+                    if (!codexRetryUsed)
+                    {
+                        codexRetryUsed = true;
+                        if (ShouldRetryAtStartup(fresh)) ScheduleStartupRetry();
+                    }
                     UpdateTrayVisuals();
                 });
             });
@@ -462,6 +507,11 @@ namespace AIQuotaTaskbar
                 {
                     antigravity = KeepOrReplace(antigravity, fresh);
                     pollingAntigravity = false;
+                    if (!antigravityRetryUsed)
+                    {
+                        antigravityRetryUsed = true;
+                        if (ShouldRetryAtStartup(fresh)) ScheduleStartupRetry();
+                    }
                     UpdateTrayVisuals();
                 });
             });
@@ -601,6 +651,8 @@ namespace AIQuotaTaskbar
             refreshTimer.Dispose();
             resumeTimer.Stop();
             resumeTimer.Dispose();
+            startupRetryTimer.Stop();
+            startupRetryTimer.Dispose();
 
             DisposeTray(codexTray);
             DisposeTray(antigravityTray);
